@@ -1,167 +1,291 @@
-const $ = (id) => document.getElementById(id);
-let bank = [], byId = new Map(), currentSet = null, currentIndex = 0, answers = {}, graded = {}, timerHandle = null, remaining = 0, submitted = false;
-const STORAGE_SETS = "tuoyu_exam_sets_v1", STORAGE_COLLECTOR = "tuoyu_exam_collector_v1";
-const TYPES = {single:"单项选择题",multiple:"多项选择题",judge:"判断题"};
-const counts = {single:70,multiple:20,judge:10};
-function show(id){["loading","home","admin","exam","result"].forEach(x=>$(x).classList.toggle("hidden",x!==id));}
-function shuffle(arr){const a=arr.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
-function safe(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-function encodePayload(obj){const bytes=new TextEncoder().encode(JSON.stringify(obj));let bin="";bytes.forEach(b=>bin+=String.fromCharCode(b));return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
-function decodePayload(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";const bin=atob(s);const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));return JSON.parse(new TextDecoder().decode(bytes));}
-function getBaseUrl(){let u=$("siteUrl").value.trim();if(!u)u=location.href.split("#")[0];return u.replace(/#.*$/,"").replace(/\?[^/]*$/,"").replace(/\/?$/,"/");}
-function getSets(){try{return JSON.parse(localStorage.getItem(STORAGE_SETS)||"[]");}catch{return [];}}
-function saveSets(x){localStorage.setItem(STORAGE_SETS,JSON.stringify(x));}
-function setLink(set,base){return base+"#exam="+encodePayload({v:2,name:set.name,duration:set.duration,random:true});}
-function generateSets(){
-  const n=Math.max(1,Math.min(100,Number($("groupCount").value)||1));
-  const duration=Math.max(10,Math.min(240,Number($("duration").value)||90));
-  const sets=Array.from({length:n},(_,i)=>({name:`第 ${i+1} 考场`,duration,createdAt:new Date().toISOString()}));
-  saveSets(sets);renderSets();alert(`已生成 ${n} 个考场二维码。考生每次扫码都会现场重新随机抽取 100 道题。`);
-}
-function renderSets(){
-  const sets=getSets(),root=$("sets");
-  if(!sets.length){root.className="sets-empty";root.textContent="尚未生成试卷。";return;}
-  root.className="set-grid";root.innerHTML="";
-  const base=getBaseUrl();
-  sets.forEach((set,i)=>{
-    const card=document.createElement("div");card.className="set-card";
-    const info=document.createElement("div");
-    info.innerHTML=`<h3>${safe(set.name)}</h3><p>每次扫码现场随机抽题</p><p>单选 70 · 多选 20 · 判断 10</p><p>考试时长：${set.duration} 分钟</p><p class="link-text"></p>`;
-    const qr=document.createElement("div");qr.className="qr";
-    const canvas=document.createElement("div");canvas.id=`qr-${i}`;qr.appendChild(canvas);
-    const small=document.createElement("small");small.textContent="扫码进入本组考试";qr.appendChild(small);
-    card.append(info,qr);root.appendChild(card);
-    const link=setLink(set,base);
-    info.querySelector(".link-text").textContent=link.length>85?link.slice(0,82)+"…":link;
-    if(window.QRCode){new QRCode(canvas,{text:link,width:108,height:108,colorDark:"#173b35",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});}
-    else{canvas.textContent="二维码库加载失败";canvas.style.fontSize="11px";}
-  });
-}
-function startFromHash(){
-  const m=location.hash.match(/(?:^#|&)exam=([^&]+)/);
-  if(!m)return false;
-  try{
-    const payload=decodePayload(decodeURIComponent(m[1]));
-    if(![1,2].includes(payload.v))throw new Error("考试链接版本无效");
-    let qs;
-    if(payload.v===1&&Array.isArray(payload.ids)&&payload.ids.length===100){qs=payload.ids.map(id=>byId.get(Number(id)));}
-    else if(payload.v===2&&payload.random){
-      qs=[];
-      for(const [type,count] of Object.entries(counts))qs.push(...shuffle(bank.filter(q=>q.type===type)).slice(0,count));
-      qs=shuffle(qs);
-    } else throw new Error("试卷链接无效");
-    if(qs.length!==100||qs.some(q=>!q))throw new Error("题库题目无法载入");
-    currentSet={name:payload.name||"在线考试",duration:payload.duration||90,questions:qs};
-    answers={};graded={};currentIndex=0;submitted=false;remaining=currentSet.duration*60;
-    $("examTitle").textContent=currentSet.name;$("examMeta").textContent="本次扫码已随机组卷：单选 70 题 · 多选 20 题 · 判断 10 题";
-    $("candidateName").value="";$("candidateId").value="";
-    show("exam");renderQuestion();renderAnswerGrid();startTimer();return true;
-  }catch(e){alert(e.message||"考试链接无效");show("home");return false;}
-}
-function startTimer(){clearInterval(timerHandle);updateTimer();timerHandle=setInterval(()=>{remaining--;updateTimer();if(remaining<=0){clearInterval(timerHandle);submitExam(true);}},1000);}
-function updateTimer(){const mm=Math.floor(remaining/60),ss=remaining%60;$("timer").textContent=`${String(mm).padStart(2,"0")}:${String(ss).padStart(2,"0")}`;$("timer").parentElement.classList.toggle("warning",remaining<=300);}
-function renderQuestion(){
-  const q=currentSet.questions[currentIndex],answer=answers[q.id],isGraded=!!graded[q.id];
-  $("typeLabel").textContent=TYPES[q.type];$("questionCounter").textContent=`第 ${currentIndex+1} / 100 题`;
-  $("questionStem").textContent=q.stem;$("options").innerHTML="";
-  if(q.type==="judge") ["对","错"].forEach(v=>addOption(v,v,answer===v,false,isGraded));
-  else Object.entries(q.options).forEach(([k,v])=>addOption(k,v,q.type==="multiple"?(answer||[]).includes(k):answer===k,q.type==="multiple",isGraded));
-  $("confirmAnswer").classList.toggle("hidden",q.type!=="multiple"||isGraded);
-  $("confirmAnswer").disabled=!(Array.isArray(answer)&&answer.length);
-  $("feedback").classList.toggle("hidden",!isGraded);
-  if(isGraded) renderFeedback(q,answer);
-  $("prevQuestion").disabled=currentIndex===0;
-  $("nextQuestion").textContent=currentIndex===99?"查看成绩":"下一题";
-  $("nextQuestion").disabled=!isGraded;
-  $("progressBar").style.width=`${Object.keys(graded).length}%`;
-  document.querySelectorAll(".answer-no").forEach((el,i)=>{el.classList.toggle("active",i===currentIndex);el.classList.toggle("done",!!graded[currentSet.questions[i].id]);});
-}
-function addOption(key,text,selected,multi,isGraded){
-  const label=document.createElement("label");label.className="option"+(selected?" selected":"")+(isGraded?" locked":"");
-  const input=document.createElement("input");input.type=multi?"checkbox":"radio";input.name="answer";input.checked=selected;input.disabled=isGraded;
-  const keySpan=document.createElement("span");keySpan.className="option-key";keySpan.textContent=key;
-  const textSpan=document.createElement("span");textSpan.textContent=text;
-  input.addEventListener("change",()=>{
-    const q=currentSet.questions[currentIndex];
-    if(q.type==="multiple"){
-      const chosen=[...$("options").querySelectorAll("input:checked")].map(x=>x.parentElement.querySelector(".option-key").textContent).sort();
-      if(chosen.length)answers[q.id]=chosen;else delete answers[q.id];
-      $("confirmAnswer").disabled=!chosen.length;
-    }else{
-      answers[q.id]=key;graded[q.id]=checkAnswer(q,key);renderQuestion();renderAnswerGrid();
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const TYPE_NAMES = { single: '单项选择题', multiple: '多项选择题', judge: '判断题' };
+  const TARGET_COUNTS = { single: 70, multiple: 20, judge: 10 };
+  const EXAM_SECONDS = 90 * 60;
+  const bank = Array.isArray(window.TUOYU_QUESTION_BANK) ? window.TUOYU_QUESTION_BANK : [];
+
+  let questions = [];
+  let index = 0;
+  let answers = new Map();
+  let graded = new Map();
+  let remaining = EXAM_SECONDS;
+  let timerId = null;
+  let examFinished = false;
+
+  function show(view) {
+    ['loading', 'home', 'exam', 'result', 'loadError'].forEach(id => $(id).classList.toggle('hidden', id !== view));
+  }
+
+  function randomInt(max) {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const n = new Uint32Array(1);
+      window.crypto.getRandomValues(n);
+      return n[0] % max;
     }
-    if(q.type==="multiple")renderQuestion();
+    return Math.floor(Math.random() * max);
+  }
+
+  function shuffle(list) {
+    const out = list.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = randomInt(i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  }
+
+  function validateBank() {
+    if (bank.length !== 3000) throw new Error(`题库数量不正确：应为 3000 题，当前读取到 ${bank.length} 题。`);
+    for (const [type, count] of Object.entries(TARGET_COUNTS)) {
+      const available = bank.filter(q => q && q.type === type).length;
+      if (available < count) throw new Error(`${TYPE_NAMES[type]}数量不足：需要 ${count} 题，当前只有 ${available} 题。`);
+    }
+    for (const q of bank) {
+      if (!q || typeof q.stem !== 'string' || !q.type || q.answer == null) throw new Error('题库中存在缺少题干、题型或答案的记录。');
+    }
+  }
+
+  function makeExamUrl() {
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.hash = 'start';
+    return url.toString();
+  }
+
+  function drawQr() {
+    const canvas = $('qrCanvas');
+    const unavailable = $('qrUnavailable');
+    const link = makeExamUrl();
+    $('examLink').href = link;
+    $('examLink').textContent = '打开考试入口';
+
+    // 本地 file:// 地址不能被其他手机访问；部署到 GitHub Pages 后会自动生成可扫码二维码。
+    if (window.location.protocol === 'file:') {
+      canvas.classList.add('hidden');
+      unavailable.classList.remove('hidden');
+      unavailable.textContent = '请先将本项目发布到 GitHub Pages。发布后重新打开网页，这里就会自动显示考场二维码，无需手动生成。';
+      return;
+    }
+
+    try {
+      if (typeof window.QRCode !== 'function') throw new Error('二维码模块未加载');
+      const qr = new window.QRCode(0, window.QRErrorCorrectLevel.M);
+      qr.addData(link);
+      qr.make();
+      const count = qr.getModuleCount();
+      const ctx = canvas.getContext('2d');
+      const size = canvas.width;
+      const quiet = 4;
+      const unit = Math.floor(size / (count + quiet * 2));
+      const drawn = unit * (count + quiet * 2);
+      const offset = Math.floor((size - drawn) / 2) + quiet * unit;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, size, size);
+      ctx.fillStyle = '#173b35';
+      for (let r = 0; r < count; r++) {
+        for (let c = 0; c < count; c++) {
+          if (qr.isDark(r, c)) ctx.fillRect(offset + c * unit, offset + r * unit, unit, unit);
+        }
+      }
+      canvas.classList.remove('hidden');
+      unavailable.classList.add('hidden');
+    } catch (err) {
+      canvas.classList.add('hidden');
+      unavailable.classList.remove('hidden');
+      unavailable.textContent = '二维码生成失败：' + (err.message || '未知错误') + '。请确认网站地址正常后刷新页面。';
+    }
+  }
+
+  function buildRandomPaper() {
+    const paper = [];
+    for (const [type, count] of Object.entries(TARGET_COUNTS)) {
+      const pool = bank.filter(q => q.type === type);
+      paper.push(...shuffle(pool).slice(0, count));
+    }
+    return shuffle(paper);
+  }
+
+  function startExam() {
+    questions = buildRandomPaper();
+    index = 0;
+    answers = new Map();
+    graded = new Map();
+    remaining = EXAM_SECONDS;
+    examFinished = false;
+    $('candidateName').value = '';
+    show('exam');
+    renderQuestion();
+    updateTimer();
+    clearInterval(timerId);
+    timerId = window.setInterval(() => {
+      remaining--;
+      updateTimer();
+      if (remaining <= 0) finishExam(true);
+    }, 1000);
+  }
+
+  function updateTimer() {
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    $('timer').textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+  }
+
+  function answerText(q, value) {
+    if (value == null || (Array.isArray(value) && !value.length)) return '未作答';
+    if (q.type === 'judge') return String(value);
+    const keys = Array.isArray(value) ? value.slice().sort() : String(value).split('');
+    return keys.map(k => q.options && q.options[k] ? `${k}. ${q.options[k]}` : k).join('；');
+  }
+
+  function isCorrect(q, given) {
+    if (q.type === 'multiple') {
+      const userKeys = Array.isArray(given) ? given.slice().sort().join('') : '';
+      const rightKeys = String(q.answer).split('').sort().join('');
+      return userKeys === rightKeys;
+    }
+    return String(given ?? '') === String(q.answer);
+  }
+
+  function gradeCurrent(given) {
+    const q = questions[index];
+    answers.set(q.id, given);
+    graded.set(q.id, isCorrect(q, given));
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    const q = questions[index];
+    const done = graded.has(q.id);
+    const answer = answers.get(q.id);
+    $('typeLabel').textContent = TYPE_NAMES[q.type];
+    $('multiHint').classList.toggle('hidden', q.type !== 'multiple' || done);
+    $('questionCounter').textContent = `第 ${index + 1} / ${questions.length} 题`;
+    $('progressText').textContent = `已完成 ${graded.size} / ${questions.length} 题`;
+    $('progressBar').style.width = `${graded.size}%`;
+    $('questionStem').textContent = q.stem;
+    $('options').replaceChildren();
+
+    const entries = q.type === 'judge' ? [['对', '对'], ['错', '错']] : Object.entries(q.options || {});
+    entries.forEach(([key, value]) => {
+      const label = document.createElement('label');
+      label.className = 'option' + ((Array.isArray(answer) ? answer.includes(key) : answer === key) ? ' selected' : '') + (done ? ' locked' : '');
+      const input = document.createElement('input');
+      input.type = q.type === 'multiple' ? 'checkbox' : 'radio';
+      input.name = 'question-answer';
+      input.value = key;
+      input.disabled = done;
+      input.checked = Array.isArray(answer) ? answer.includes(key) : answer === key;
+      const keySpan = document.createElement('span');
+      keySpan.className = 'option-key';
+      keySpan.textContent = key;
+      const textSpan = document.createElement('span');
+      textSpan.className = 'option-text';
+      textSpan.textContent = value;
+      input.addEventListener('change', () => {
+        if (q.type === 'multiple') {
+          const selected = [...$('options').querySelectorAll('input:checked')].map(el => el.value).sort();
+          answers.set(q.id, selected);
+          $('confirmAnswer').disabled = selected.length === 0;
+        } else {
+          gradeCurrent(key);
+        }
+        label.classList.toggle('selected', input.checked);
+      });
+      label.append(input, keySpan, textSpan);
+      $('options').append(label);
+    });
+
+    $('confirmAnswer').classList.toggle('hidden', q.type !== 'multiple' || done);
+    $('confirmAnswer').disabled = !(Array.isArray(answer) && answer.length > 0);
+    $('feedback').classList.toggle('hidden', !done);
+    if (done) {
+      const correct = graded.get(q.id);
+      $('feedback').classList.toggle('wrong', !correct);
+      $('feedbackTitle').textContent = correct ? '回答正确！' : '回答错误';
+      $('feedbackYour').textContent = '你的答案：' + answerText(q, answer);
+      $('feedbackCorrect').textContent = '正确答案：' + answerText(q, q.answer);
+      $('feedbackExplanation').textContent = q.explanation || '本题暂无解析。';
+      $('answerState').textContent = correct ? '本题回答正确' : '本题回答错误';
+    } else {
+      $('answerState').textContent = q.type === 'multiple' ? '请选择全部正确选项，再确认答案' : '请选择一个答案，系统将立即判定';
+    }
+    $('nextQuestion').disabled = !done;
+    $('nextQuestion').textContent = index === questions.length - 1 ? '查看考试成绩' : '下一题';
+  }
+
+  function finishExam(timeUp = false) {
+    if (examFinished) return;
+    examFinished = true;
+    clearInterval(timerId);
+    const totalCorrect = questions.reduce((n, q) => n + (graded.get(q.id) === true ? 1 : 0), 0);
+    const doneCount = graded.size;
+    $('score').textContent = String(totalCorrect);
+    const name = $('candidateName').value.trim();
+    $('resultName').textContent = `${name ? `考生：${name} · ` : ''}${timeUp ? '考试时间结束，已自动交卷' : '已完成 100 道题'}`;
+    const perType = Object.entries(TARGET_COUNTS).map(([type]) => {
+      const rows = questions.filter(q => q.type === type);
+      const right = rows.filter(q => graded.get(q.id) === true).length;
+      return `<div><b>${right} / ${rows.length}</b><span>${TYPE_NAMES[type]}</span></div>`;
+    }).join('');
+    $('resultStats').innerHTML = perType + `<div><b>${doneCount} / 100</b><span>已作答</span></div>`;
+    const wrong = questions.map((q, i) => ({ q, i, answer: answers.get(q.id), correct: graded.get(q.id) === true })).filter(x => !x.correct);
+    $('wrongList').replaceChildren();
+    if (!wrong.length) {
+      const msg = document.createElement('p');
+      msg.textContent = '全部答对，做得很好！';
+      $('wrongList').append(msg);
+    } else {
+      wrong.forEach(({q, i, answer}) => {
+        const item = document.createElement('article');
+        item.className = 'wrong-item';
+        const h = document.createElement('h3'); h.textContent = `${i + 1}. ${q.stem}`;
+        const a = document.createElement('p'); a.textContent = '你的答案：' + answerText(q, answer);
+        const r = document.createElement('p'); r.className = 'right-answer'; r.textContent = '正确答案：' + answerText(q, q.answer);
+        const e = document.createElement('p'); e.textContent = '解析：' + (q.explanation || '本题暂无解析。');
+        item.append(h, a, r, e); $('wrongList').append(item);
+      });
+    }
+    show('result');
+  }
+
+  function init() {
+    try {
+      validateBank();
+      drawQr();
+      if (window.location.hash === '#start') startExam();
+      else show('home');
+    } catch (err) {
+      $('loadErrorText').textContent = err.message || String(err);
+      show('loadError');
+    }
+  }
+
+  $('copyLink').addEventListener('click', async () => {
+    const url = makeExamUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+      $('copyLink').textContent = '已复制';
+    } catch (_) {
+      const temp = document.createElement('textarea');
+      temp.value = url; document.body.append(temp); temp.select();
+      document.execCommand('copy'); temp.remove(); $('copyLink').textContent = '已复制';
+    }
   });
-  label.append(input,keySpan,textSpan);$("options").appendChild(label);
-}
-function checkAnswer(q,given){return q.type==="multiple"?Array.isArray(given)&&given.slice().sort().join("")===String(q.answer).split("").sort().join(""):String(given??"")===q.answer;}
-function answerLabel(q,value){
-  if(!value)return "未作答";
-  if(q.type==="judge")return value;
-  const keys=Array.isArray(value)?value:String(value).split("");
-  return keys.join("、")+(q.options?"（"+keys.map(k=>q.options[k]||"").join("；")+"）":"");
-}
-function renderFeedback(q,given){
-  const ok=graded[q.id];
-  $("feedback").className="feedback "+(ok?"feedback-correct":"feedback-wrong");
-  $("feedbackTitle").textContent=ok?"回答正确！":"回答错误";
-  $("feedbackYour").textContent="你的答案："+answerLabel(q,given);
-  $("feedbackCorrect").textContent="正确答案："+answerLabel(q,q.answer);
-  $("feedbackExplanation").textContent=q.explanation||"本题暂无解析。";
-}
-function confirmCurrentAnswer(){
-  const q=currentSet.questions[currentIndex],given=answers[q.id];
-  if(q.type!=="multiple"||!Array.isArray(given)||!given.length)return;
-  graded[q.id]=checkAnswer(q,given);renderQuestion();renderAnswerGrid();
-}
-function renderAnswerGrid(){
-  $("answerGrid").innerHTML="";
-  currentSet.questions.forEach((q,i)=>{const b=document.createElement("button");b.className="answer-no"+(graded[q.id]?" done":"")+(i===currentIndex?" active":"");b.textContent=i+1;b.addEventListener("click",()=>{currentIndex=i;renderQuestion();renderAnswerGrid();});$("answerGrid").appendChild(b);});
-}
-function scoreExam(){
-  let correct=0,byType={single:{total:0,correct:0},multiple:{total:0,correct:0},judge:{total:0,correct:0}};
-  const details=currentSet.questions.map(q=>{
-    const given=answers[q.id],expected=q.answer;
-    const ok=!!graded[q.id]&&checkAnswer(q,given);
-    byType[q.type].total++;if(ok){correct++;byType[q.type].correct++;}
-    return {q,given:graded[q.id]?given:null,ok};
+  $('startHere').addEventListener('click', startExam);
+  $('confirmAnswer').addEventListener('click', () => {
+    const q = questions[index];
+    const chosen = answers.get(q.id);
+    if (q.type === 'multiple' && Array.isArray(chosen) && chosen.length) gradeCurrent(chosen);
   });
-  return {correct,score:correct,byType,details};
-}
-function submitExam(auto=false){
-  if(submitted)return;
-  const unanswered=currentSet.questions.filter(q=>!graded[q.id]).length;
-  if(!auto&&unanswered&&!confirm(`还有 ${unanswered} 题未作答，确定交卷吗？`))return;
-  if(!auto&&!$("candidateName").value.trim()){alert("请先填写考生姓名。");$("candidateName").focus();return;}
-  submitted=true;clearInterval(timerHandle);
-  const result=scoreExam(),name=$("candidateName").value.trim()||"未填写",candidateId=$("candidateId").value.trim();
-  $("score").innerHTML=`${result.score}<span> / 100 分</span>`;
-  $("resultSummary").textContent=`考生：${name}${candidateId?" · 编号："+candidateId:""} · ${auto?"考试时间结束，系统自动交卷":"已完成交卷"}`;
-  $("resultBreakdown").innerHTML=Object.entries(result.byType).map(([t,v])=>`<div><b>${v.correct}/${v.total}</b><span>${TYPES[t]}</span></div>`).join("");
-  $("reviewList").innerHTML=result.details.map((d,i)=>{
-    const chosen=answerLabel(d.q,d.given);
-    const correct=answerLabel(d.q,d.q.answer);
-    return `<div class="review-item"><h4>${i+1}. ${safe(d.q.stem)}</h4><p class="${d.ok?"correct":"incorrect"}">${d.ok?"回答正确":"回答错误"} · 你的答案：${safe(chosen)} · 正确答案：${safe(correct)}</p>${d.q.explanation?`<p>${safe(d.q.explanation)}</p>`:""}</div>`;
-  }).join("");
-  show("result");
-  const record={time:new Date().toISOString(),exam:currentSet.name,name,candidateId,score:result.score,correct:result.correct,unanswered,byType:result.byType,answers:currentSet.questions.map(q=>({questionId:q.id,answer:graded[q.id]?answers[q.id]:null}))};
-  const url=localStorage.getItem(STORAGE_COLLECTOR);
-  if(url){fetch(url,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(record)}).catch(()=>{});}
-  try{const arr=JSON.parse(localStorage.getItem("tuoyu_exam_results_v1")||"[]");arr.push(record);localStorage.setItem("tuoyu_exam_results_v1",JSON.stringify(arr));}catch{}
-}
-function adminMode(){show("admin");$("siteUrl").value=location.href.split("#")[0];$("collectorUrl").value=localStorage.getItem(STORAGE_COLLECTOR)||"";renderSets();}
-async function init(){
-  try{const res=await fetch("./data/questions.json");if(!res.ok)throw new Error("题库文件读取失败");bank=await res.json();byId=new Map(bank.map(q=>[q.id,q]));$("loading").classList.add("hidden");if(!startFromHash())show("home");}
-  catch(e){$("loading").textContent="题库载入失败："+e.message+"。请确认 data/questions.json 已上传到网站。";}
-}
-$("adminToggle").addEventListener("click",adminMode);
-$("generateBtn").addEventListener("click",generateSets);
-$("clearSets").addEventListener("click",()=>{if(confirm("确定清空此浏览器保存的所有试卷吗？")){saveSets([]);renderSets();}});
-$("printBtn").addEventListener("click",()=>window.print());
-$("saveCollector").addEventListener("click",()=>{const v=$("collectorUrl").value.trim();if(v&&!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(v)){alert("请填写正确的 Google Apps Script Web App /exec 地址。");return;}localStorage.setItem(STORAGE_COLLECTOR,v);alert("已保存成绩收集设置。");});
-$("prevQuestion").addEventListener("click",()=>{if(currentIndex>0){currentIndex--;renderQuestion();renderAnswerGrid();}});
-$("nextQuestion").addEventListener("click",()=>{if(currentIndex<99){currentIndex++;renderQuestion();renderAnswerGrid();}else{const first=currentSet.questions.findIndex(q=>!graded[q.id]);if(first>=0){currentIndex=first;renderQuestion();renderAnswerGrid();alert("已跳转到第一道未作答题。");}else if(confirm("所有题目均已作答，是否交卷？"))submitExam(false);}});
-$("submitExam").addEventListener("click",()=>submitExam(false));
-$("confirmAnswer").addEventListener("click",confirmCurrentAnswer);
-$("backHome").addEventListener("click",()=>{location.hash="";location.reload();});
-init();
+  $('nextQuestion').addEventListener('click', () => {
+    if (!graded.has(questions[index].id)) return;
+    if (index === questions.length - 1) finishExam(false);
+    else { index++; renderQuestion(); window.scrollTo({top: 0, behavior: 'smooth'}); }
+  });
+  $('retry').addEventListener('click', startExam);
+  $('returnHome').addEventListener('click', () => { clearInterval(timerId); window.location.hash = ''; show('home'); });
+
+  init();
+})();
