@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#173b35">
+  <title>托育服务人员培训考核 · 在线考试</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="brand-mark">育</div><div><strong>托育服务人员培训考核</strong><small>在线随机组卷考试系统</small></div></div>
+  <button id="adminToggle" class="outline-btn">管理端</button>
+</header>
+<main>
+  <section id="loading" class="panel loading">正在载入 3000 道题库…</section>
+  <section id="home" class="hero hidden">
+    <div class="eyebrow">ONLINE EXAMINATION</div>
+    <h1>托育服务人员<br><span>培训考核</span></h1>
+    <p>系统根据题库随机抽题，每套试卷共 100 道题。请使用管理端生成的专属二维码进入考试。</p>
+    <div class="stats"><div><b>70</b><span>单项选择题</span></div><div><b>20</b><span>多项选择题</span></div><div><b>10</b><span>判断题</span></div></div>
+    <div class="notice">请扫描考试二维码进入对应考场。若您尚未获得二维码，请联系考试组织人员。</div>
+  </section>
+
+  <section id="admin" class="hidden">
+    <div class="section-heading"><div><div class="eyebrow">ADMIN CONSOLE</div><h1>考试管理</h1><p>从题库中随机抽取试题，生成多套试卷和独立二维码。</p></div><span class="pill">题库 3000 题</span></div>
+    <div class="panel">
+      <h2>生成考试试卷</h2>
+      <div class="form-grid">
+        <label>生成组数<input id="groupCount" type="number" min="1" max="14" value="5"></label>
+        <label>考试时长（分钟）<input id="duration" type="number" min="10" max="240" value="90"></label>
+        <label class="wide">网站公开地址<input id="siteUrl" type="url" placeholder="例如：https://用户名.github.io/仓库名/"></label>
+      </div>
+      <label class="checkline"><input id="noRepeat" type="checkbox" checked> 不同组之间尽量不重复抽题（最多可生成 14 组）</label>
+      <div class="button-row"><button id="generateBtn" class="primary-btn">随机生成试卷</button><button id="clearSets" class="outline-btn">清空本机试卷记录</button></div>
+      <p class="muted small">每组固定抽取：单选 70 题、多选 20 题、判断 10 题。每组内部不重复；默认不同组之间也不重复。</p>
+    </div>
+    <div class="panel">
+      <div class="panel-title-row"><h2>考试二维码与试卷</h2><button id="printBtn" class="outline-btn">打印二维码</button></div>
+      <div id="sets" class="sets-empty">尚未生成试卷。</div>
+    </div>
+    <div class="panel">
+      <h2>成绩收集（可选）</h2>
+      <p class="muted">如需集中收集考生成绩，可部署随项目提供的 Google Apps Script，并将 Web App 地址填入下方。未配置时，成绩只显示在考生设备上。</p>
+      <label>Google Apps Script Web App 地址<input id="collectorUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec"></label>
+      <button id="saveCollector" class="outline-btn">保存成绩收集地址</button>
+    </div>
+  </section>
+
+  <section id="exam" class="hidden">
+    <div class="exam-head">
+      <div><div class="eyebrow">ONLINE EXAMINATION</div><h1 id="examTitle">第 1 组</h1><p id="examMeta" class="muted"></p></div>
+      <div class="timer-box"><small>剩余时间</small><strong id="timer">90:00</strong></div>
+    </div>
+    <div class="panel candidate-info"><div class="form-grid"><label>考生姓名<input id="candidateName" type="text" placeholder="请输入姓名" required></label><label>考生编号 / 手机号（选填）<input id="candidateId" type="text" placeholder="请输入考生编号"></label></div></div>
+    <div class="progress-track"><div id="progressBar"></div></div>
+    <div class="exam-layout">
+      <article class="panel question-panel">
+        <div class="question-meta"><span id="typeLabel" class="pill">单项选择</span><span id="questionCounter" class="muted">第 1 / 100 题</span></div>
+        <h2 id="questionStem"></h2>
+        <div id="options" class="options"></div>
+        <div class="question-actions"><button id="prevQuestion" class="outline-btn">上一题</button><button id="nextQuestion" class="primary-btn">下一题</button></div>
+      </article>
+      <aside class="panel answer-panel">
+        <h3>答题卡</h3><div id="answerGrid"></div>
+        <div class="answer-legend"><span><i class="dot done"></i>已作答</span><span><i class="dot"></i>未作答</span></div>
+        <button id="submitExam" class="submit-btn">交卷并查看成绩</button>
+      </aside>
+    </div>
+  </section>
+
+  <section id="result" class="hidden">
+    <div class="result-hero"><div class="eyebrow">EXAM COMPLETED</div><h1>考试已提交</h1><div class="score" id="score">0<span>分</span></div><p id="resultSummary"></p></div>
+    <div class="panel"><h2>成绩详情</h2><div id="resultBreakdown" class="breakdown"></div></div>
+    <div class="panel"><h2>答题解析</h2><div id="reviewList"></div></div>
+    <button id="backHome" class="outline-btn">返回首页</button>
+  </section>
+</main>
+<footer>托育服务人员培训考核 · 随机组卷系统</footer>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="./app.js"></script>
+</body></html>
