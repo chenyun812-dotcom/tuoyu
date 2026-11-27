@@ -17,23 +17,23 @@
   <section id="home" class="hero hidden">
     <div class="eyebrow">ONLINE EXAMINATION</div>
     <h1>托育服务人员<br><span>培训考核</span></h1>
-    <p>系统根据题库随机抽题，每套试卷共 100 道题。请使用管理端生成的专属二维码进入考试。</p>
+    <p>扫描考场二维码后，系统会为本次考试现场随机抽取 100 道题。每答一题立即显示判定、正确答案和解析。</p>
     <div class="stats"><div><b>70</b><span>单项选择题</span></div><div><b>20</b><span>多项选择题</span></div><div><b>10</b><span>判断题</span></div></div>
-    <div class="notice">请扫描考试二维码进入对应考场。若您尚未获得二维码，请联系考试组织人员。</div>
+    <div class="notice">请扫描考试二维码进入考场。每次扫码都会重新随机抽题；本系统为即时反馈练习考核模式。</div>
   </section>
 
   <section id="admin" class="hidden">
-    <div class="section-heading"><div><div class="eyebrow">ADMIN CONSOLE</div><h1>考试管理</h1><p>从题库中随机抽取试题，生成多套试卷和独立二维码。</p></div><span class="pill">题库 3000 题</span></div>
+    <div class="section-heading"><div><div class="eyebrow">ADMIN CONSOLE</div><h1>考试管理</h1><p>生成考场二维码。考生每次扫码时，系统都会重新随机抽题。</p></div><span class="pill">题库 3000 题</span></div>
     <div class="panel">
       <h2>生成考试试卷</h2>
       <div class="form-grid">
-        <label>生成组数<input id="groupCount" type="number" min="1" max="14" value="5"></label>
+        <label>生成组数<input id="groupCount" type="number" min="1" max="100" value="5"></label>
         <label>考试时长（分钟）<input id="duration" type="number" min="10" max="240" value="90"></label>
         <label class="wide">网站公开地址<input id="siteUrl" type="url" placeholder="例如：https://用户名.github.io/仓库名/"></label>
       </div>
-      <label class="checkline"><input id="noRepeat" type="checkbox" checked> 不同组之间尽量不重复抽题（最多可生成 14 组）</label>
+      
       <div class="button-row"><button id="generateBtn" class="primary-btn">随机生成试卷</button><button id="clearSets" class="outline-btn">清空本机试卷记录</button></div>
-      <p class="muted small">每组固定抽取：单选 70 题、多选 20 题、判断 10 题。每组内部不重复；默认不同组之间也不重复。</p>
+      <p class="muted small">每次扫码现场抽取：单选 70 题、多选 20 题、判断 10 题。同一二维码可供多人使用，每位考生获得的题目组合都可能不同。</p>
     </div>
     <div class="panel">
       <div class="panel-title-row"><h2>考试二维码与试卷</h2><button id="printBtn" class="outline-btn">打印二维码</button></div>
